@@ -4,6 +4,24 @@
 	--font-sans:
 		"Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
 		"Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+
+	--animate-line-clear: line-clear 280ms ease-in both;
+
+	@keyframes line-clear {
+		0% {
+			filter: brightness(1);
+		}
+		35% {
+			filter: brightness(1.8);
+			transform: scale(1);
+			opacity: 1;
+		}
+		100% {
+			filter: brightness(1.8);
+			transform: scale(0);
+			opacity: 0;
+		}
+	}
 }
 
 html,
