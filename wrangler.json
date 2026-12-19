@@ -10,5 +10,10 @@
 	"upload_source_maps": true,
 	"vars": {
 		"VALUE_FROM_CLOUDFLARE": "digitebs"
+	},
+	"previews": {
+		"vars": {
+			"VALUE_FROM_CLOUDFLARE": "digitebs"
+		}
 	}
 }
