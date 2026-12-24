@@ -47,28 +47,12 @@ const KEYS: Record<string, Action> = {
 	KeyD: RIGHT,
 };
 
-/**
- * One axis for each thumb. Turning in a maze always switches between them, so
- * the thumbs take turns.
- */
-const PADS: {
-	place: string;
-	buttons: { label: string; icon: string; dir: Dir; action: Action }[];
-}[] = [
-	{
-		place: "grid-cols-2 sideways:col-start-1",
-		buttons: [
-			{ label: "Left", icon: "←", dir: "left", action: LEFT },
-			{ label: "Right", icon: "→", dir: "right", action: RIGHT },
-		],
-	},
-	{
-		place: "grid-rows-2 sideways:col-start-3 sideways:justify-self-end",
-		buttons: [
-			{ label: "Up", icon: "↑", dir: "up", action: UP },
-			{ label: "Down", icon: "↓", dir: "down", action: DOWN },
-		],
-	},
+/** Laid out like the arrow keys on a keyboard. */
+const ARROWS: { label: string; icon: string; dir: Dir; action: Action }[] = [
+	{ label: "Up", icon: "↑", dir: "up", action: UP },
+	{ label: "Left", icon: "←", dir: "left", action: LEFT },
+	{ label: "Down", icon: "↓", dir: "down", action: DOWN },
+	{ label: "Right", icon: "→", dir: "right", action: RIGHT },
 ];
 
 const OVERLAY = {
@@ -233,8 +217,8 @@ export function Burrow() {
 		>
 			<h1 className="sr-only">Burrow</h1>
 			{/* Stats above the board on narrow screens, beside it on wide ones. On a
-			    phone held sideways, the board is in the middle with a pad for each
-			    thumb beside it. */}
+			    phone held sideways, the board is in the middle with the arrows on both
+			    sides, for either thumb. */}
 			<div
 				className="flex w-full max-w-[calc((100svh-12rem)*var(--board-ratio))] flex-col gap-4 pointer-coarse:max-w-[calc((100svh-17.5rem)*var(--board-ratio))] sideways:contents md:max-w-[calc((100svh-9rem)*var(--board-ratio)+8rem)] md:flex-row-reverse md:items-start md:pointer-coarse:max-w-[calc((100svh-17rem)*var(--board-ratio)+8rem)]"
 				style={BOARD_RATIO}
@@ -371,41 +355,16 @@ export function Burrow() {
 				</div>
 			</div>
 
-			<div className="flex w-full justify-between gap-6 pointer-fine:hidden sideways:contents">
-				{PADS.map(({ place, buttons }) => (
-					<div
-						key={place}
-						className={`grid h-32 max-w-52 flex-1 touch-none gap-1.5 sideways:row-start-2 sideways:w-full sideways:self-end ${place}`}
-					>
-						{buttons.map(({ label, icon, dir, action }) => (
-							<button
-								key={label}
-								type="button"
-								aria-label={label}
-								className={`rounded-2xl border border-gray-300 text-3xl select-none dark:border-gray-700 ${playing && game.want === dir ? "bg-gray-200 dark:bg-gray-800" : ""}`}
-								// On press rather than release: steering has to feel immediate.
-								onPointerDown={({ currentTarget, pointerId }) => {
-									// Let go of the touch, so it can slide to the next button.
-									if (currentTarget.hasPointerCapture(pointerId)) {
-										currentTarget.releasePointerCapture(pointerId);
-									}
-									dispatch(action);
-								}}
-								onPointerEnter={(event) => {
-									if (event.buttons > 0) dispatch(action);
-								}}
-								// Assistive tools and the Enter key only click. Clicks that follow
-								// a press are skipped: another button may have been pressed since.
-								onClick={(event) => {
-									if (event.detail === 0) dispatch(action);
-								}}
-							>
-								{icon}
-							</button>
-						))}
-					</div>
-				))}
-			</div>
+			<ArrowPad
+				lit={playing ? game.want : null}
+				steer={dispatch}
+				className="grid pointer-fine:hidden sideways:col-start-1"
+			/>
+			<ArrowPad
+				lit={playing ? game.want : null}
+				steer={dispatch}
+				className="hidden sideways:col-start-3 sideways:grid sideways:justify-self-end"
+			/>
 			<p className="hidden text-sm text-gray-600 pointer-fine:block dark:text-gray-400">
 				Arrows or WASD move · P pause
 			</p>
@@ -417,6 +376,49 @@ export function Burrow() {
 				← Home
 			</Link>
 		</main>
+	);
+}
+
+function ArrowPad({
+	lit,
+	steer,
+	className,
+}: {
+	lit: Dir | null;
+	steer: (action: Action) => void;
+	className: string;
+}) {
+	return (
+		<div
+			className={`h-32 w-full max-w-md touch-none grid-cols-3 grid-rows-2 gap-1.5 sideways:row-start-2 sideways:max-w-60 sideways:self-end ${className}`}
+		>
+			{ARROWS.map(({ label, icon, dir, action }) => (
+				<button
+					key={label}
+					type="button"
+					aria-label={label}
+					className={`rounded-2xl border border-gray-300 text-3xl select-none dark:border-gray-700 ${dir === "up" ? "col-span-3" : ""} ${lit === dir ? "bg-gray-200 dark:bg-gray-800" : ""}`}
+					// On press rather than release: steering has to feel immediate.
+					onPointerDown={({ currentTarget, pointerId }) => {
+						// Let go of the touch, so it can slide to the next button.
+						if (currentTarget.hasPointerCapture(pointerId)) {
+							currentTarget.releasePointerCapture(pointerId);
+						}
+						steer(action);
+					}}
+					onPointerEnter={(event) => {
+						if (event.buttons > 0) steer(action);
+					}}
+					// Assistive tools and the Enter key only click. Clicks that follow a
+					// press are skipped: another button may have been pressed since.
+					onClick={(event) => {
+						if (event.detail === 0) steer(action);
+					}}
+				>
+					{icon}
+				</button>
+			))}
+		</div>
 	);
 }
 
