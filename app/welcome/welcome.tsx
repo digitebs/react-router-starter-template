@@ -6,6 +6,11 @@ const GAMES = [
 		name: "Tetris",
 		description: "Stack the blocks and clear lines.",
 	},
+	{
+		to: "/burrow",
+		name: "Burrow",
+		description: "Collect seeds and dodge beetles underground.",
+	},
 ];
 
 export function Welcome() {

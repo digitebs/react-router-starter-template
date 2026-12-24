@@ -1,11 +1,28 @@
 @import "tailwindcss" source(".");
 
+/* A phone held sideways: a touch screen that is wide but not tall. */
+@custom-variant sideways {
+	@media (pointer: coarse) and (orientation: landscape) and (max-height: 32rem) {
+		@slot;
+	}
+}
+
 @theme {
 	--font-sans:
 		"Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
 		"Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 
 	--animate-line-clear: line-clear 280ms ease-in both;
+	--animate-fling: fling 600ms ease-out both;
+	--animate-ripple: ripple 600ms ease-out both;
+	--animate-float-up: float-up 900ms ease-out both;
+	--animate-shake: shake 400ms linear;
+	--animate-tumble: tumble 800ms ease-in both;
+	--animate-glow: glow 400ms ease-in-out infinite alternate;
+	--animate-waddle: waddle 180ms ease-in-out infinite alternate;
+	--animate-wobble: wobble 300ms ease-in-out infinite alternate;
+	--animate-flicker: flicker 120ms linear infinite alternate;
+	--animate-breathe: breathe 900ms ease-in-out infinite alternate;
 
 	@keyframes line-clear {
 		0% {
@@ -20,6 +37,84 @@
 			filter: brightness(1.8);
 			transform: scale(0);
 			opacity: 0;
+		}
+	}
+
+	/* Burrow effects. Lengths in px are tiles, the units of the board's SVG. */
+	@keyframes fling {
+		to {
+			transform: translate(var(--fling-x), var(--fling-y)) scale(0.2);
+			opacity: 0;
+		}
+	}
+	@keyframes ripple {
+		from {
+			transform: scale(0.1);
+		}
+		to {
+			transform: scale(1);
+			opacity: 0;
+		}
+	}
+	@keyframes float-up {
+		from {
+			transform: scale(0.4);
+		}
+		20% {
+			transform: translateY(-0.3px) scale(1.15);
+		}
+		70% {
+			opacity: 1;
+		}
+		to {
+			transform: translateY(-1.2px);
+			opacity: 0;
+		}
+	}
+	@keyframes shake {
+		20%,
+		60% {
+			transform: translate(-6px, 3px);
+		}
+		40%,
+		80% {
+			transform: translate(6px, -3px);
+		}
+	}
+	@keyframes tumble {
+		to {
+			transform: rotate(540deg) scale(0);
+		}
+	}
+	@keyframes glow {
+		to {
+			filter: brightness(1.7);
+		}
+	}
+	@keyframes waddle {
+		from {
+			transform: rotate(-5deg) scale(1.05, 0.95);
+		}
+		to {
+			transform: rotate(5deg) scale(0.97, 1.04);
+		}
+	}
+	@keyframes wobble {
+		from {
+			transform: rotate(-14deg);
+		}
+		to {
+			transform: rotate(14deg);
+		}
+	}
+	@keyframes flicker {
+		to {
+			opacity: 0.35;
+		}
+	}
+	@keyframes breathe {
+		to {
+			transform: scale(1.12);
 		}
 	}
 }
