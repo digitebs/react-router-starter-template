@@ -1,5 +1,6 @@
 import {
 	type CSSProperties,
+	type PointerEvent,
 	type ReactNode,
 	memo,
 	useEffect,
@@ -46,16 +47,12 @@ const KEYS: Record<string, Action> = {
 	KeyD: RIGHT,
 };
 
-const TOUCH_CONTROLS: {
-	label: string;
-	icon: string;
-	action: Action;
-	place: string;
-}[] = [
-	{ label: "Up", icon: "↑", action: UP, place: "col-start-2 row-start-1" },
-	{ label: "Left", icon: "←", action: LEFT, place: "col-start-1 row-start-2" },
-	{ label: "Down", icon: "↓", action: DOWN, place: "col-start-2 row-start-2" },
-	{ label: "Right", icon: "→", action: RIGHT, place: "col-start-3 row-start-2" },
+/** Laid out like the arrow keys on a keyboard. */
+const ARROWS: { label: string; icon: string; dir: Dir; action: Action }[] = [
+	{ label: "Up", icon: "↑", dir: "up", action: UP },
+	{ label: "Left", icon: "←", dir: "left", action: LEFT },
+	{ label: "Down", icon: "↓", dir: "down", action: DOWN },
+	{ label: "Right", icon: "→", dir: "right", action: RIGHT },
 ];
 
 const OVERLAY = {
@@ -114,6 +111,57 @@ function useEffects(game: Game): Effect[] {
 	return effects;
 }
 
+type Steer = (action: Action, delay?: number) => void;
+
+/** Steers at once, or after a delay unless something else steers first. */
+function useSteer(dispatch: (action: Action) => void): Steer {
+	const waiting = useRef<number>(undefined);
+	return (action, delay = 0) => {
+		window.clearTimeout(waiting.current);
+		if (delay === 0) dispatch(action);
+		else waiting.current = window.setTimeout(dispatch, delay, action);
+	};
+}
+
+/** How far a finger has to move to count as a swipe, in pixels. */
+const SWIPE_PX = 20;
+
+/**
+ * Steers by swiping anywhere but on a button. One touch can make many turns, as
+ * each swipe is measured from where the last one ended.
+ */
+function useSwipe(steer: Steer) {
+	// Each finger on its own, so one that only rests there doesn't get in the way.
+	const from = useRef(new Map<number, { x: number; y: number }>());
+	const start = (event: PointerEvent) => {
+		const { target, currentTarget, pointerId } = event;
+		if (event.pointerType === "mouse") return;
+		if (target instanceof Element && target.closest("button, a")) return;
+		// The touched part of the board may be gone before the finger lifts.
+		currentTarget.setPointerCapture(pointerId);
+		from.current.set(pointerId, { x: event.clientX, y: event.clientY });
+	};
+	const move = ({ pointerId, clientX: x, clientY: y }: PointerEvent) => {
+		const last = from.current.get(pointerId);
+		if (!last) return;
+		const dx = x - last.x;
+		const dy = y - last.y;
+		if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_PX) return;
+		if (Math.abs(dx) > Math.abs(dy)) steer(dx > 0 ? RIGHT : LEFT);
+		else steer(dy > 0 ? DOWN : UP);
+		from.current.set(pointerId, { x, y });
+	};
+	const stop = ({ pointerId }: PointerEvent) => {
+		from.current.delete(pointerId);
+	};
+	return {
+		onPointerDown: start,
+		onPointerMove: move,
+		onPointerUp: stop,
+		onPointerCancel: stop,
+	};
+}
+
 /** Beetles flicker for this many ticks before they stop being dizzy. */
 const RECOVERY_TICKS = ticks(1500);
 
@@ -121,6 +169,8 @@ export function Burrow() {
 	const [game, dispatch] = useReducer(reducer, initialGame);
 	const { status, level, lives } = game;
 	const effects = useEffects(game);
+	const steer = useSteer(dispatch);
+	const swipe = useSwipe(steer);
 	const hurt = status === "caught" || status === "over";
 	const walking =
 		status === "playing" && game.pause === 0 && game.mouseReadyAt > game.tick;
@@ -176,15 +226,19 @@ export function Burrow() {
 	const { round } = game;
 
 	return (
-		<main className="mx-auto flex min-h-svh max-w-4xl flex-col items-center justify-center gap-4 px-4 py-4 text-gray-950 sideways:flex-row dark:text-white">
+		<main
+			className={`mx-auto flex min-h-svh max-w-4xl flex-col items-center justify-center gap-4 px-4 py-4 text-gray-950 sideways:grid sideways:h-svh sideways:max-w-none sideways:grid-cols-[minmax(6rem,1fr)_minmax(0,auto)_minmax(6rem,1fr)] sideways:grid-rows-[auto_minmax(0,1fr)] sideways:items-start dark:text-white ${playing || interlude ? "touch-none select-none" : ""}`}
+			{...swipe}
+		>
 			<h1 className="sr-only">Burrow</h1>
 			{/* Stats above the board on narrow screens, beside it on wide ones. On a
-			    phone held sideways, the controls are beside it too. */}
+			    phone held sideways, the board is in the middle with the arrows on both
+			    sides, for either thumb. */}
 			<div
-				className="flex w-full max-w-[calc((100svh-12rem)*var(--board-ratio))] flex-col gap-4 pointer-coarse:max-w-[calc((100svh-17rem)*var(--board-ratio))] sideways:w-auto sideways:max-w-none sideways:min-w-0 sideways:flex-row sideways:items-start md:max-w-[calc((100svh-9rem)*var(--board-ratio)+8rem)] md:flex-row-reverse md:items-start md:pointer-coarse:max-w-[calc((100svh-17rem)*var(--board-ratio)+8rem)]"
+				className="flex w-full max-w-[calc((100svh-12rem)*var(--board-ratio))] flex-col gap-4 pointer-coarse:max-w-[calc((100svh-17.5rem)*var(--board-ratio))] sideways:contents md:max-w-[calc((100svh-9rem)*var(--board-ratio)+8rem)] md:flex-row-reverse md:items-start md:pointer-coarse:max-w-[calc((100svh-17rem)*var(--board-ratio)+8rem)]"
 				style={BOARD_RATIO}
 			>
-				<div className="flex items-end justify-between gap-2 sideways:w-24 sideways:shrink-0 sideways:flex-col sideways:items-start sideways:justify-start sideways:gap-3 md:w-28 md:shrink-0 md:flex-col md:items-start md:justify-start md:gap-5">
+				<div className="flex items-end justify-between gap-2 sideways:col-start-1 sideways:row-start-1 sideways:w-auto sideways:flex-row sideways:flex-wrap sideways:items-end sideways:justify-start sideways:gap-x-4 sideways:gap-y-2 md:w-28 md:shrink-0 md:flex-col md:items-start md:justify-start md:gap-5">
 					<Stat label="Score" value={game.score} />
 					<Stat label="Level" value={level} />
 					<Lives count={lives} />
@@ -199,7 +253,7 @@ export function Burrow() {
 				</div>
 
 				<div
-					className={`@container relative overflow-hidden sideways:w-[calc((100svh-2rem)*var(--board-ratio))] sideways:flex-initial md:min-w-0 md:flex-1 ${hurt ? "animate-shake motion-reduce:animate-none" : ""}`}
+					className={`@container relative overflow-hidden sideways:col-start-2 sideways:row-span-2 sideways:row-start-1 sideways:w-[calc((100svh-2rem)*var(--board-ratio))] sideways:max-w-full md:min-w-0 md:flex-1 ${hurt ? "animate-shake motion-reduce:animate-none" : ""}`}
 				>
 					<svg
 						viewBox={`${TRIM} ${TRIM - SKY} ${COLS - 2 * TRIM} ${ROWS - 2 * TRIM + SKY}`}
@@ -278,6 +332,10 @@ export function Burrow() {
 							{status === "ready" && (
 								<p className="max-w-sm px-4 text-center text-xs @2xs:text-sm">
 									Help the mouse collect every seed and dodge the beetles.
+									<span className="hidden pointer-coarse:@[14rem]:inline">
+										{" "}
+										Swipe or use the buttons to steer.
+									</span>
 									{/* Only the goal fits on the smallest boards. */}
 									<span className="hidden @2xs:inline">
 										{" "}
@@ -312,37 +370,75 @@ export function Burrow() {
 				</div>
 			</div>
 
-			<div className="contents sideways:flex sideways:flex-col sideways:items-center sideways:gap-4">
-				<div className="grid grid-cols-[repeat(3,3.5rem)] gap-2 pointer-fine:hidden">
-					{TOUCH_CONTROLS.map(({ label, icon, action, place }) => (
-						<button
-							key={label}
-							type="button"
-							aria-label={label}
-							className={`size-14 touch-manipulation rounded-xl border border-gray-300 text-2xl select-none active:bg-gray-200 dark:border-gray-700 dark:active:bg-gray-800 ${place}`}
-							// On press rather than release: steering has to feel immediate.
-							onPointerDown={() => dispatch(action)}
-							// Assistive tools and the Enter key only click. Clicks that follow a
-							// press are skipped: another button may have been pressed since.
-							onClick={(event) => {
-								if (event.detail === 0) dispatch(action);
-							}}
-						>
-							{icon}
-						</button>
-					))}
-				</div>
-				<p className="hidden text-sm text-gray-600 pointer-fine:block dark:text-gray-400">
-					Arrows or WASD move · P pause
-				</p>
-				<Link
-					to="/"
-					className="text-sm text-gray-600 hover:underline dark:text-gray-400"
-				>
-					← Home
-				</Link>
-			</div>
+			<ArrowPad
+				lit={playing ? game.want : null}
+				steer={steer}
+				className="grid pointer-fine:hidden sideways:col-start-1"
+			/>
+			<ArrowPad
+				lit={playing ? game.want : null}
+				steer={steer}
+				className="hidden sideways:col-start-3 sideways:grid sideways:justify-self-end"
+			/>
+			<p className="hidden text-sm text-gray-600 pointer-fine:block dark:text-gray-400">
+				Arrows or WASD move · P pause
+			</p>
+			<Link
+				to="/"
+				// Out of the way of the thumbs during play.
+				className={`text-sm text-gray-600 hover:underline sideways:col-start-3 sideways:row-start-1 sideways:justify-self-end dark:text-gray-400 ${playing || interlude ? "pointer-coarse:invisible" : ""}`}
+			>
+				← Home
+			</Link>
 		</main>
+	);
+}
+
+/** A thumb that slides over Down for less than this is on its way past it. */
+const PASSING_MS = 100;
+
+function ArrowPad({
+	lit,
+	steer,
+	className,
+}: {
+	lit: Dir | null;
+	steer: Steer;
+	className: string;
+}) {
+	return (
+		<div
+			className={`h-32 w-full max-w-md touch-none grid-cols-3 grid-rows-2 gap-1.5 sideways:row-start-2 sideways:h-full sideways:max-h-32 sideways:max-w-60 sideways:self-end ${className}`}
+		>
+			{ARROWS.map(({ label, icon, dir, action }) => (
+				<button
+					key={label}
+					type="button"
+					aria-label={label}
+					className={`rounded-2xl border border-gray-300 text-3xl select-none dark:border-gray-700 ${dir === "up" ? "col-span-3" : ""} ${lit === dir ? "bg-gray-200 dark:bg-gray-800" : ""}`}
+					// On press rather than release: steering has to feel immediate.
+					onPointerDown={({ currentTarget, pointerId }) => {
+						// Let go of the touch, so it can slide to the next button.
+						if (currentTarget.hasPointerCapture(pointerId)) {
+							currentTarget.releasePointerCapture(pointerId);
+						}
+						steer(action);
+					}}
+					onPointerEnter={(event) => {
+						if (event.buttons === 0) return;
+						// Down lies between Left and Right.
+						steer(action, dir === "down" ? PASSING_MS : 0);
+					}}
+					// Assistive tools and the Enter key only click. Clicks that follow a
+					// press are skipped: another button may have been pressed since.
+					onClick={(event) => {
+						if (event.detail === 0) steer(action);
+					}}
+				>
+					{icon}
+				</button>
+			))}
+		</div>
 	);
 }
 
