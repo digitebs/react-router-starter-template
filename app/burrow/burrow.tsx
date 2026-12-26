@@ -111,6 +111,18 @@ function useEffects(game: Game): Effect[] {
 	return effects;
 }
 
+type Steer = (action: Action, delay?: number) => void;
+
+/** Steers at once, or after a delay unless something else steers first. */
+function useSteer(dispatch: (action: Action) => void): Steer {
+	const waiting = useRef<number>(undefined);
+	return (action, delay = 0) => {
+		window.clearTimeout(waiting.current);
+		if (delay === 0) dispatch(action);
+		else waiting.current = window.setTimeout(dispatch, delay, action);
+	};
+}
+
 /** How far a finger has to move to count as a swipe, in pixels. */
 const SWIPE_PX = 20;
 
@@ -118,27 +130,29 @@ const SWIPE_PX = 20;
  * Steers by swiping anywhere but on a button. One touch can make many turns, as
  * each swipe is measured from where the last one ended.
  */
-function useSwipe(steer: (action: Action) => void) {
-	const from = useRef<{ id: number; x: number; y: number } | null>(null);
+function useSwipe(steer: Steer) {
+	// Each finger on its own, so one that only rests there doesn't get in the way.
+	const from = useRef(new Map<number, { x: number; y: number }>());
 	const start = (event: PointerEvent) => {
 		const { target, currentTarget, pointerId } = event;
 		if (event.pointerType === "mouse") return;
 		if (target instanceof Element && target.closest("button, a")) return;
 		// The touched part of the board may be gone before the finger lifts.
 		currentTarget.setPointerCapture(pointerId);
-		from.current = { id: pointerId, x: event.clientX, y: event.clientY };
+		from.current.set(pointerId, { x: event.clientX, y: event.clientY });
 	};
 	const move = ({ pointerId, clientX: x, clientY: y }: PointerEvent) => {
-		if (from.current?.id !== pointerId) return;
-		const dx = x - from.current.x;
-		const dy = y - from.current.y;
+		const last = from.current.get(pointerId);
+		if (!last) return;
+		const dx = x - last.x;
+		const dy = y - last.y;
 		if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_PX) return;
 		if (Math.abs(dx) > Math.abs(dy)) steer(dx > 0 ? RIGHT : LEFT);
 		else steer(dy > 0 ? DOWN : UP);
-		from.current = { id: pointerId, x, y };
+		from.current.set(pointerId, { x, y });
 	};
 	const stop = ({ pointerId }: PointerEvent) => {
-		if (from.current?.id === pointerId) from.current = null;
+		from.current.delete(pointerId);
 	};
 	return {
 		onPointerDown: start,
@@ -155,7 +169,8 @@ export function Burrow() {
 	const [game, dispatch] = useReducer(reducer, initialGame);
 	const { status, level, lives } = game;
 	const effects = useEffects(game);
-	const swipe = useSwipe(dispatch);
+	const steer = useSteer(dispatch);
+	const swipe = useSwipe(steer);
 	const hurt = status === "caught" || status === "over";
 	const walking =
 		status === "playing" && game.pause === 0 && game.mouseReadyAt > game.tick;
@@ -212,7 +227,7 @@ export function Burrow() {
 
 	return (
 		<main
-			className={`mx-auto flex min-h-svh max-w-4xl flex-col items-center justify-center gap-4 px-4 py-4 text-gray-950 sideways:grid sideways:max-w-none sideways:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sideways:grid-rows-[auto_1fr] sideways:items-start dark:text-white ${playing || interlude ? "touch-none" : ""}`}
+			className={`mx-auto flex min-h-svh max-w-4xl flex-col items-center justify-center gap-4 px-4 py-4 text-gray-950 sideways:grid sideways:h-svh sideways:max-w-none sideways:grid-cols-[minmax(6rem,1fr)_minmax(0,auto)_minmax(6rem,1fr)] sideways:grid-rows-[auto_minmax(0,1fr)] sideways:items-start dark:text-white ${playing || interlude ? "touch-none select-none" : ""}`}
 			{...swipe}
 		>
 			<h1 className="sr-only">Burrow</h1>
@@ -238,7 +253,7 @@ export function Burrow() {
 				</div>
 
 				<div
-					className={`@container relative overflow-hidden sideways:col-start-2 sideways:row-span-2 sideways:row-start-1 sideways:w-[calc((100svh-2rem)*var(--board-ratio))] md:min-w-0 md:flex-1 ${hurt ? "animate-shake motion-reduce:animate-none" : ""}`}
+					className={`@container relative overflow-hidden sideways:col-start-2 sideways:row-span-2 sideways:row-start-1 sideways:w-[calc((100svh-2rem)*var(--board-ratio))] sideways:max-w-full md:min-w-0 md:flex-1 ${hurt ? "animate-shake motion-reduce:animate-none" : ""}`}
 				>
 					<svg
 						viewBox={`${TRIM} ${TRIM - SKY} ${COLS - 2 * TRIM} ${ROWS - 2 * TRIM + SKY}`}
@@ -357,12 +372,12 @@ export function Burrow() {
 
 			<ArrowPad
 				lit={playing ? game.want : null}
-				steer={dispatch}
+				steer={steer}
 				className="grid pointer-fine:hidden sideways:col-start-1"
 			/>
 			<ArrowPad
 				lit={playing ? game.want : null}
-				steer={dispatch}
+				steer={steer}
 				className="hidden sideways:col-start-3 sideways:grid sideways:justify-self-end"
 			/>
 			<p className="hidden text-sm text-gray-600 pointer-fine:block dark:text-gray-400">
@@ -371,7 +386,7 @@ export function Burrow() {
 			<Link
 				to="/"
 				// Out of the way of the thumbs during play.
-				className={`text-sm text-gray-600 hover:underline sideways:col-start-3 sideways:row-start-1 sideways:justify-self-end dark:text-gray-400 ${playing ? "pointer-coarse:invisible" : ""}`}
+				className={`text-sm text-gray-600 hover:underline sideways:col-start-3 sideways:row-start-1 sideways:justify-self-end dark:text-gray-400 ${playing || interlude ? "pointer-coarse:invisible" : ""}`}
 			>
 				← Home
 			</Link>
@@ -379,18 +394,21 @@ export function Burrow() {
 	);
 }
 
+/** A thumb that slides over Down for less than this is on its way past it. */
+const PASSING_MS = 100;
+
 function ArrowPad({
 	lit,
 	steer,
 	className,
 }: {
 	lit: Dir | null;
-	steer: (action: Action) => void;
+	steer: Steer;
 	className: string;
 }) {
 	return (
 		<div
-			className={`h-32 w-full max-w-md touch-none grid-cols-3 grid-rows-2 gap-1.5 sideways:row-start-2 sideways:max-w-60 sideways:self-end ${className}`}
+			className={`h-32 w-full max-w-md touch-none grid-cols-3 grid-rows-2 gap-1.5 sideways:row-start-2 sideways:h-full sideways:max-h-32 sideways:max-w-60 sideways:self-end ${className}`}
 		>
 			{ARROWS.map(({ label, icon, dir, action }) => (
 				<button
@@ -407,7 +425,9 @@ function ArrowPad({
 						steer(action);
 					}}
 					onPointerEnter={(event) => {
-						if (event.buttons > 0) steer(action);
+						if (event.buttons === 0) return;
+						// Down lies between Left and Right.
+						steer(action, dir === "down" ? PASSING_MS : 0);
 					}}
 					// Assistive tools and the Enter key only click. Clicks that follow a
 					// press are skipped: another button may have been pressed since.
