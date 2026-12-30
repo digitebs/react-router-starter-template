@@ -11,6 +11,11 @@ const GAMES = [
 		name: "Burrow",
 		description: "Collect seeds and dodge beetles underground.",
 	},
+	{
+		to: "https://tailwhack.digitebs.workers.dev",
+		name: "Tailwhack",
+		description: "Whack crabs with a dino's tail in a 3D platformer.",
+	},
 ];
 
 export function Welcome() {
